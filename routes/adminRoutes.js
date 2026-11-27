@@ -32,6 +32,9 @@ const {
   getAllChamaGroups,
   getChamaGroup,
   getChamaStats,
+  updateChamaGroup,
+  replaceChamaMembers,
+  addMembersToChamaGroup,
   addMemberToChamaGroup,
   updateMemberPosition,
   removeMemberFromChamaGroup,
@@ -88,6 +91,9 @@ router.post('/chamas', createChamaGroup);
 router.get('/chamas/stats', getChamaStats);
 router.get('/chamas', getAllChamaGroups);
 router.get('/chamas/:id', getChamaGroup);
+router.put('/chamas/:id', updateChamaGroup);
+router.put('/chamas/:id/members', replaceChamaMembers);
+router.post('/chamas/:id/add-members', addMembersToChamaGroup);
 router.post('/chamas/:id/add-member', addMemberToChamaGroup);
 router.put('/chamas/:id/members/:userId', updateMemberPosition);
 router.delete('/chamas/:id/members/:userId', removeMemberFromChamaGroup);

@@ -90,7 +90,9 @@ const chamaGroupSchema = new mongoose.Schema({
     default: ''
   }
 }, {
-  timestamps: true
+  timestamps: true,
+  toJSON: { virtuals: true },
+  toObject: { virtuals: true }
 });
 
 // Index for faster queries
@@ -101,6 +103,10 @@ chamaGroupSchema.index({ name: 1 });
 
 // Virtual to get member count
 chamaGroupSchema.virtual('memberCount').get(function() {
+  return this.members.length;
+});
+
+chamaGroupSchema.virtual('totalWeeks').get(function() {
   return this.members.length;
 });
 

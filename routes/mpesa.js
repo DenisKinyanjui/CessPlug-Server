@@ -2,7 +2,8 @@ const express = require('express');
 const {
   initiateSTKPush,
   handleMpesaCallback,
-  checkPaymentStatus
+  checkPaymentStatus,
+  cancelChamaPayment
 } = require('../controllers/mpesaController');
 const { protect } = require('../middleware/auth');
 
@@ -19,5 +20,6 @@ router.post('/stkpush', initiateSTKPush);
 
 // Check payment status
 router.get('/payment-status/:checkoutRequestId', checkPaymentStatus);
+router.post('/payment-cancel/:checkoutRequestId', cancelChamaPayment);
 
 module.exports = router;

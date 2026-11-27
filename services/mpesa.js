@@ -4,21 +4,23 @@ const axios = require('axios');
 const MPESA_CONFIG = {
   consumerKey: process.env.MPESA_CONSUMER_KEY,
   consumerSecret: process.env.MPESA_CONSUMER_SECRET,
-  businessShortCode: process.env.MPESA_BUSINESS_SHORTCODE,
+  businessShortCode: process.env.MPESA_SHORTCODE || process.env.MPESA_BUSINESS_SHORTCODE,
   passkey: process.env.MPESA_PASSKEY,
   environment: process.env.MPESA_ENVIRONMENT || 'sandbox', // 'sandbox' or 'production'
-  callbackUrl: process.env.MPESA_CALLBACK_URL || 'https://02c5379f2610.ngrok-free.app/api/mpesa/callback'
+  callbackUrl: process.env.MPESA_CALLBACK_URL
 };
 
 // M-Pesa API URLs
 const MPESA_URLS = {
   sandbox: {
     oauth: 'https://sandbox.safaricom.co.ke/oauth/v1/generate?grant_type=client_credentials',
-    stkpush: 'https://sandbox.safaricom.co.ke/mpesa/stkpush/v1/processrequest'
+    stkpush: 'https://sandbox.safaricom.co.ke/mpesa/stkpush/v1/processrequest',
+    stkquery: 'https://sandbox.safaricom.co.ke/mpesa/stkpushquery/v1/query'
   },
   production: {
     oauth: 'https://api.safaricom.co.ke/oauth/v1/generate?grant_type=client_credentials',
-    stkpush: 'https://api.safaricom.co.ke/mpesa/stkpush/v1/processrequest'
+    stkpush: 'https://api.safaricom.co.ke/mpesa/stkpush/v1/processrequest',
+    stkquery: 'https://api.safaricom.co.ke/mpesa/stkpushquery/v1/query'
   }
 };
 
@@ -39,6 +41,36 @@ const generateTimestamp = () => {
 const generatePassword = (timestamp) => {
   const data = MPESA_CONFIG.businessShortCode + MPESA_CONFIG.passkey + timestamp;
   return Buffer.from(data).toString('base64');
+};
+
+exports.querySTKPushRequest = async ({ token, checkoutRequestId }) => {
+  try {
+    const timestamp = generateTimestamp();
+    const response = await axios.post(
+      MPESA_URLS[MPESA_CONFIG.environment].stkquery,
+      {
+        BusinessShortCode: MPESA_CONFIG.businessShortCode,
+        Password: generatePassword(timestamp),
+        Timestamp: timestamp,
+        CheckoutRequestID: checkoutRequestId
+      },
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        timeout: 15000
+      }
+    );
+
+    return { success: true, data: response.data };
+  } catch (error) {
+    console.error('M-Pesa STK status query failed:', error.response?.data || error.message);
+    return {
+      success: false,
+      message: error.response?.data?.errorMessage || 'Unable to query the M-Pesa payment status'
+    };
+  }
 };
 
 // Generate access token
@@ -77,7 +109,8 @@ exports.initiateSTKPushRequest = async ({
   phoneNumber,
   amount,
   orderId,
-  accountReference
+  accountReference,
+  transactionDesc
 }) => {
   try {
     const timestamp = generateTimestamp();
@@ -94,10 +127,8 @@ exports.initiateSTKPushRequest = async ({
       PhoneNumber: phoneNumber,
       CallBackURL: MPESA_CONFIG.callbackUrl,
       AccountReference: accountReference,
-      TransactionDesc: `Payment for order ${orderId}`
+      TransactionDesc: transactionDesc || `Payment for order ${orderId}`
     };
-
-    console.log('STK Push request:', JSON.stringify(requestBody, null, 2));
 
     const response = await axios.post(
       MPESA_URLS[MPESA_CONFIG.environment].stkpush,
@@ -110,8 +141,6 @@ exports.initiateSTKPushRequest = async ({
         timeout: 15000
       }
     );
-
-    console.log('STK Push response:', JSON.stringify(response.data, null, 2));
 
     if (response.data && response.data.ResponseCode === '0') {
       return {
@@ -138,12 +167,16 @@ exports.validateConfig = () => {
   const requiredFields = [
     'MPESA_CONSUMER_KEY',
     'MPESA_CONSUMER_SECRET', 
-    'MPESA_BUSINESS_SHORTCODE',
+    'MPESA_SHORTCODE',
     'MPESA_PASSKEY',
     'MPESA_CALLBACK_URL'
   ];
 
-  const missing = requiredFields.filter(field => !process.env[field]);
+  const missing = requiredFields.filter(field =>
+    field === 'MPESA_SHORTCODE'
+      ? !(process.env.MPESA_SHORTCODE || process.env.MPESA_BUSINESS_SHORTCODE)
+      : !process.env[field]
+  );
   
   if (missing.length > 0) {
     console.error('Missing M-Pesa environment variables:', missing);

@@ -40,13 +40,6 @@ exports.addToCart = async (req, res) => {
       });
     }
 
-    if (product.stock < quantity) {
-      return res.status(400).json({
-        success: false,
-        message: 'Insufficient stock'
-      });
-    }
-
     let cart = await Cart.findOne({ user: req.user.id });
     
     if (!cart) {
@@ -111,12 +104,11 @@ exports.updateCartItem = async (req, res) => {
       });
     }
 
-    // Validate stock
     const product = await Product.findById(item.product);
-    if (product.stock < quantity) {
+    if (!product) {
       return res.status(400).json({
         success: false,
-        message: 'Insufficient stock'
+        message: 'Product not found'
       });
     }
 

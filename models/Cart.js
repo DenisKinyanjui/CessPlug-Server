@@ -48,7 +48,7 @@ cartSchema.pre('save', function(next) {
 cartSchema.pre(/^find/, function(next) {
   this.populate({
     path: 'items.product',
-    select: 'name slug price discount images stock'
+    select: 'name slug price discount images'
   });
   next();
 });

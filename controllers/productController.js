@@ -550,12 +550,6 @@ exports.getAdminProducts = async (req, res) => {
         case 'oldest':
           sortBy.createdAt = 1;
           break;
-        case 'stock_low':
-          sortBy.stock = 1;
-          break;
-        case 'stock_high':
-          sortBy.stock = -1;
-          break;
         default:
           sortBy.createdAt = -1;
       }
@@ -1453,20 +1447,6 @@ exports.getProductStats = async (req, res) => {
               $cond: [{ $eq: ['$status', 'inactive'] }, 1, 0]
             }
           },
-          lowStock: {
-            $sum: {
-              $cond: [
-                { $and: [{ $gt: ['$stock', 0] }, { $lt: ['$stock', 20] }] },
-                1,
-                0
-              ]
-            }
-          },
-          outOfStock: {
-            $sum: {
-              $cond: [{ $eq: ['$stock', 0] }, 1, 0]
-            }
-          },
           featured: {
             $sum: {
               $cond: [{ $eq: ['$isFeatured', true] }, 1, 0]
@@ -1490,8 +1470,6 @@ exports.getProductStats = async (req, res) => {
       total: 0,
       active: 0,
       inactive: 0,
-      lowStock: 0,
-      outOfStock: 0,
       featured: 0,
       newArrivals: 0,
       bestSellers: 0

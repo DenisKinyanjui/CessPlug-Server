@@ -89,13 +89,13 @@ exports.createOrder = async (req, res) => {
       image: item.image
     }));
 
-    // Validate stock availability for all items
+    // Validate that all ordered products still exist
     for (const item of transformedOrderItems) {
       const product = await Product.findById(item.product);
-      if (!product || product.stock < item.quantity) {
+      if (!product) {
         return res.status(400).json({
           success: false,
-          message: `Insufficient stock for product: ${item.name}`
+          message: `Product not found: ${item.name}`
         });
       }
     }
@@ -185,13 +185,6 @@ exports.createOrder = async (req, res) => {
     });
 
     const order = await Order.create(orderData);
-
-    // Update product stock
-    for (const item of transformedOrderItems) {
-      const product = await Product.findById(item.product);
-      product.stock -= item.quantity;
-      await product.save();
-    }
 
     // NEW: Create agent order commission if this is an agent-created order
     if (createdBy === 'agent') {
@@ -455,15 +448,6 @@ exports.updateOrderStatus = async (req, res) => {
         break;
         
       case 'cancelled':
-        // Restore product stock if order is cancelled
-        for (const item of order.orderItems) {
-          const product = await Product.findById(item.product);
-          if (product) {
-            product.stock += item.quantity;
-            await product.save();
-          }
-        }
-
         // NEW: Cancel any existing commissions for this order
         try {
           await cancelCommissionsForOrder(order._id);
@@ -657,14 +641,9 @@ exports.getFrequentlyBought = async (req, res) => {
           category: '$productDetails.category',
           rating: '$productDetails.rating',
           reviews: '$productDetails.numReviews',
-          inStock: {
-            $gt: ['$productDetails.stock', 0]
-          },
           isNew: '$productDetails.isNewArrival',
           totalPurchases: 1,
-          totalOrders: 1,
-          // Include stock info for ProductCard
-          stock: '$productDetails.stock'
+          totalOrders: 1
         }
       }
     ]);
@@ -691,7 +670,6 @@ exports.getFrequentlyBought = async (req, res) => {
       images: item.image ? [item.image] : [],
       brand: item.brand || { name: 'Unknown', slug: 'unknown' },
       category: item.category || { name: 'General', slug: 'general' },
-      stock: item.stock || 0,
       isNewArrival: item.isNew || false,
       totalPurchases: item.totalPurchases,
       totalOrders: item.totalOrders
@@ -960,7 +938,6 @@ exports.getProductSalesStats = async (req, res) => {
           },
           totalSold: 1,
           totalRevenue: 1,
-          stock: '$productDetails.stock',
           images: '$productDetails.images'
         }
       }

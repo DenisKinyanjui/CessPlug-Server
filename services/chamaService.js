@@ -318,16 +318,22 @@ exports.rotateTurn = async (chamaGroupId) => {
       throw new Error('Cannot rotate turn for inactive group');
     }
 
-    // Move to next position
-    let nextPosition = group.currentTurnPosition + 1;
-    
-    // If we've completed all turns, increment week and reset position
-    if (nextPosition > group.maxMembers) {
-      nextPosition = 1;
-      group.currentWeek = (group.currentWeek % 10) + 1; // Rotate weeks 1-10
+    const positions = group.members
+      .map(member => member.position)
+      .sort((left, right) => left - right);
+    const currentPositionIndex = positions.indexOf(group.currentTurnPosition);
+
+    if (currentPositionIndex === -1) {
+      throw new Error('Current turn position is not assigned to a member');
     }
 
-    group.currentTurnPosition = nextPosition;
+    if (currentPositionIndex === positions.length - 1) {
+      group.status = 'completed';
+      group.completedAt = new Date();
+    } else {
+      group.currentTurnPosition = positions[currentPositionIndex + 1];
+      group.currentWeek += 1;
+    }
 
     // Update contribution window
     group.contributionWindow = {

@@ -82,11 +82,12 @@ exports.getAllUsers = async (req, res) => {
     // Build query
     let query = {};
     
-    // Search by name or email
+    // Search by name, email, or phone
     if (req.query.search) {
       query.$or = [
         { name: { $regex: req.query.search, $options: 'i' } },
-        { email: { $regex: req.query.search, $options: 'i' } }
+        { email: { $regex: req.query.search, $options: 'i' } },
+        { phone: { $regex: req.query.search, $options: 'i' } }
       ];
     }
 
@@ -292,11 +293,6 @@ exports.getAllProductsAdmin = async (req, res) => {
       query.isActive = req.query.isActive === 'true';
     }
 
-    // Stock filter
-    if (req.query.lowStock === 'true') {
-      query.stock = { $lt: 10 };
-    }
-
     // Sort
     let sortBy = {};
     if (req.query.sortBy) {
@@ -309,9 +305,6 @@ exports.getAllProductsAdmin = async (req, res) => {
           break;
         case 'price_high':
           sortBy.price = -1;
-          break;
-        case 'stock':
-          sortBy.stock = 1;
           break;
         case 'rating':
           sortBy.rating = -1;

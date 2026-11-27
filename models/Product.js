@@ -45,11 +45,6 @@ const productSchema = new mongoose.Schema({
     ref: 'Category',
     required: [true, 'Please add a category']
   },
-  stock: {
-    type: Number,
-    required: [true, 'Please add stock quantity'],
-    min: [0, 'Stock cannot be negative']
-  },
   tags: [{
     type: String,
     trim: true

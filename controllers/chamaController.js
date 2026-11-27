@@ -1,5 +1,7 @@
+const mongoose = require('mongoose');
 const ChamaGroup = require('../models/ChamaGroup');
 const ChamaContribution = require('../models/ChamaContribution');
+const ChamaPayment = require('../models/ChamaPayment');
 const User = require('../models/User');
 const chamaService = require('../services/chamaService');
 
@@ -134,6 +136,265 @@ exports.getChamaGroup = async (req, res) => {
       success: false,
       message: error.message
     });
+  }
+};
+
+/**
+ * @desc    Update a chama group's editable details
+ * @route   PUT /api/admin/chamas/:id
+ * @access  Private/Admin
+ */
+exports.updateChamaGroup = async (req, res) => {
+  try {
+    const chamaGroup = await ChamaGroup.findById(req.params.id);
+    if (!chamaGroup) {
+      return res.status(404).json({ success: false, message: 'Chama group not found' });
+    }
+    if (chamaGroup.status === 'active' || chamaGroup.status === 'completed') {
+      return res.status(400).json({ success: false, message: 'Active or completed chamas cannot be edited' });
+    }
+
+    const { name, description, weeklyContribution } = req.body;
+    if (name !== undefined) {
+      if (!String(name).trim()) {
+        return res.status(400).json({ success: false, message: 'Chama group name is required' });
+      }
+      const existing = await ChamaGroup.findOne({ name: String(name).trim(), _id: { $ne: chamaGroup._id } });
+      if (existing) {
+        return res.status(400).json({ success: false, message: 'A chama group with this name already exists' });
+      }
+      chamaGroup.name = String(name).trim();
+    }
+    if (description !== undefined) chamaGroup.description = String(description).trim();
+    if (weeklyContribution !== undefined) {
+      const contribution = Number(weeklyContribution);
+      if (!Number.isFinite(contribution) || contribution < 100) {
+        return res.status(400).json({ success: false, message: 'Weekly contribution must be at least 100' });
+      }
+      chamaGroup.weeklyContribution = contribution;
+    }
+
+    await chamaGroup.save();
+    res.json({ success: true, message: 'Chama group updated successfully', data: chamaGroup });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
+ * @desc    Replace members of a draft or paused chama atomically
+ * @route   PUT /api/admin/chamas/:id/members
+ * @access  Private/Admin
+ */
+exports.replaceChamaMembers = async (req, res) => {
+  const { members } = req.body;
+  if (!Array.isArray(members) || members.length < 2) {
+    return res.status(400).json({ success: false, message: 'Select at least two members' });
+  }
+
+  const normalizedMembers = members.map(member => ({
+    userId: String(member?.userId || ''),
+    position: Number(member?.position)
+  }));
+  const userIds = normalizedMembers.map(member => member.userId);
+  const positions = normalizedMembers.map(member => member.position);
+
+  if (normalizedMembers.some(member =>
+    !mongoose.Types.ObjectId.isValid(member.userId) ||
+    !Number.isInteger(member.position) || member.position < 1 || member.position > 10
+  )) {
+    return res.status(400).json({ success: false, message: 'Each member needs a valid user and position from 1 to 10' });
+  }
+  if (new Set(userIds).size !== userIds.length || new Set(positions).size !== positions.length) {
+    return res.status(400).json({ success: false, message: 'Members and positions must be unique' });
+  }
+
+  let session;
+  try {
+    session = await mongoose.startSession();
+    let updatedGroup;
+
+    await session.withTransaction(async () => {
+      const chamaGroup = await ChamaGroup.findById(req.params.id).session(session);
+      if (!chamaGroup) throw Object.assign(new Error('Chama group not found'), { statusCode: 404 });
+      if (chamaGroup.status === 'active' || chamaGroup.status === 'completed') {
+        throw Object.assign(new Error('Members cannot be changed for an active or completed chama'), { statusCode: 400 });
+      }
+      if (normalizedMembers.length > chamaGroup.maxMembers) {
+        throw Object.assign(new Error(`This group can have at most ${chamaGroup.maxMembers} members`), { statusCode: 400 });
+      }
+
+      const users = await User.find({ _id: { $in: userIds } }).session(session);
+      if (users.length !== userIds.length) {
+        throw Object.assign(new Error('One or more selected users no longer exist'), { statusCode: 404 });
+      }
+      for (const user of users) {
+        if (user.role !== 'user' || !user.isActive) {
+          throw Object.assign(new Error('Only active customer accounts can join a chama'), { statusCode: 400 });
+        }
+        user.chamaGroups = (user.chamaGroups || []).filter(group =>
+          group.chamaGroupId?.toString() !== chamaGroup._id.toString()
+        );
+      }
+
+      const oldUserIds = chamaGroup.members.map(member => member.userId.toString());
+      const joinedAt = new Date();
+      for (const user of users) {
+        const member = normalizedMembers.find(item => item.userId === user._id.toString());
+        user.chamaGroups.push({ chamaGroupId: chamaGroup._id, position: member.position, joinedAt });
+        await user.save({ session });
+      }
+
+      const removedUserIds = oldUserIds.filter(userId => !userIds.includes(userId));
+      if (removedUserIds.length > 0) {
+        await User.updateMany(
+          { _id: { $in: removedUserIds } },
+          { $pull: { chamaGroups: { chamaGroupId: chamaGroup._id } } },
+          { session }
+        );
+      }
+
+      chamaGroup.members = normalizedMembers.map(member => ({ ...member, joinedAt }));
+      await chamaGroup.save({ session });
+      updatedGroup = chamaGroup;
+    });
+
+    res.json({ success: true, message: 'Chama members updated successfully', data: updatedGroup });
+  } catch (error) {
+    res.status(error.statusCode || 500).json({ success: false, message: error.message });
+  } finally {
+    if (session) await session.endSession();
+  }
+};
+
+/**
+ * @desc    Add multiple members to a draft chama atomically
+ * @access  Private/Admin
+ */
+exports.addMembersToChamaGroup = async (req, res) => {
+  const { members } = req.body;
+
+  if (!Array.isArray(members) || members.length < 2) {
+    return res.status(400).json({
+      success: false,
+      message: 'Select at least two members'
+    });
+  }
+
+  const normalizedMembers = members.map(member => ({
+    userId: String(member?.userId || ''),
+    position: Number(member?.position)
+  }));
+  const userIds = normalizedMembers.map(member => member.userId);
+  const positions = normalizedMembers.map(member => member.position);
+
+  if (normalizedMembers.some(member =>
+    !mongoose.Types.ObjectId.isValid(member.userId) ||
+    !Number.isInteger(member.position) ||
+    member.position < 1 ||
+    member.position > 10
+  )) {
+    return res.status(400).json({
+      success: false,
+      message: 'Each member must have a valid user ID and a position from 1 to 10'
+    });
+  }
+
+  if (new Set(userIds).size !== userIds.length || new Set(positions).size !== positions.length) {
+    return res.status(400).json({
+      success: false,
+      message: 'Members and positions must be unique'
+    });
+  }
+
+  let session;
+  try {
+    session = await mongoose.startSession();
+    let updatedGroup;
+
+    await session.withTransaction(async () => {
+      const chamaGroup = await ChamaGroup.findById(req.params.id).session(session);
+      if (!chamaGroup) {
+        throw Object.assign(new Error('Chama group not found'), { statusCode: 404 });
+      }
+
+      if (chamaGroup.status === 'active' || chamaGroup.status === 'completed') {
+        throw Object.assign(new Error('Members can only be added to an unactivated chama group'), { statusCode: 400 });
+      }
+
+      if (chamaGroup.members.length + normalizedMembers.length > chamaGroup.maxMembers) {
+        throw Object.assign(new Error(`This group can have at most ${chamaGroup.maxMembers} members`), { statusCode: 400 });
+      }
+
+      if (positions.some(position => position > chamaGroup.maxMembers)) {
+        throw Object.assign(new Error(`Member positions cannot exceed ${chamaGroup.maxMembers}`), { statusCode: 400 });
+      }
+
+      const existingUserIds = new Set(chamaGroup.members.map(member => member.userId.toString()));
+      const existingPositions = new Set(chamaGroup.members.map(member => member.position));
+
+      if (userIds.some(userId => existingUserIds.has(userId))) {
+        throw Object.assign(new Error('One or more selected users are already chama members'), { statusCode: 400 });
+      }
+
+      if (positions.some(position => existingPositions.has(position))) {
+        throw Object.assign(new Error('One or more selected positions are already taken'), { statusCode: 400 });
+      }
+
+      const users = await User.find({ _id: { $in: userIds } }).session(session);
+      const usersById = new Map(users.map(user => [user._id.toString(), user]));
+      if (users.length !== userIds.length) {
+        throw Object.assign(new Error('One or more selected users no longer exist'), { statusCode: 404 });
+      }
+
+      for (const member of normalizedMembers) {
+        const user = usersById.get(member.userId);
+        if (user.role !== 'user' || !user.isActive) {
+          throw Object.assign(new Error('Only active customer accounts can join a chama'), { statusCode: 400 });
+        }
+
+        const alreadyLinked = user.chamaGroups?.some(group =>
+          group.chamaGroupId?.toString() === chamaGroup._id.toString()
+        );
+        if (alreadyLinked) {
+          throw Object.assign(new Error(`${user.name} is already linked to this chama`), { statusCode: 400 });
+        }
+      }
+
+      const joinedAt = new Date();
+      chamaGroup.members.push(...normalizedMembers.map(member => ({ ...member, joinedAt })));
+      await chamaGroup.save({ session });
+
+      await User.bulkWrite(normalizedMembers.map(member => ({
+        updateOne: {
+          filter: { _id: member.userId },
+          update: {
+            $addToSet: {
+              chamaGroups: {
+                chamaGroupId: chamaGroup._id,
+                position: member.position,
+                joinedAt
+              }
+            }
+          }
+        }
+      })), { session });
+
+      updatedGroup = chamaGroup;
+    });
+
+    res.json({
+      success: true,
+      message: 'Members added successfully',
+      data: updatedGroup
+    });
+  } catch (error) {
+    res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.message
+    });
+  } finally {
+    if (session) await session.endSession();
   }
 };
 
@@ -406,7 +667,7 @@ exports.activateChamaGroup = async (req, res) => {
     // Set to active
     chamaGroup.status = 'active';
     chamaGroup.activatedAt = new Date();
-    chamaGroup.currentTurnPosition = 1;
+    chamaGroup.currentTurnPosition = Math.min(...chamaGroup.members.map(member => member.position));
     chamaGroup.currentWeek = 1;
     chamaGroup.contributionWindow = {
       startDate: new Date(),
@@ -621,12 +882,34 @@ exports.getChamaGroupDetails = async (req, res) => {
 
     // Get user's eligibility
     const eligibility = await chamaService.checkChamaEligibility(req.user._id, req.params.id);
+    const stats = await chamaService.getChamaGroupStats(req.params.id);
+    const [currentUserContribution, contributionHistory, pendingPayment] = await Promise.all([
+      ChamaContribution.findOne({
+        userId: req.user._id,
+        chamaGroupId: req.params.id,
+        weekNumber: chamaGroup.currentWeek
+      }),
+      ChamaContribution.find({
+        userId: req.user._id,
+        chamaGroupId: req.params.id
+      }).sort({ createdAt: -1 }).limit(10),
+      ChamaPayment.findOne({
+        userId: req.user._id,
+        chamaGroupId: req.params.id,
+        weekNumber: chamaGroup.currentWeek,
+        status: 'pending'
+      }).select('checkoutRequestId status cancelRequestedAt').sort({ createdAt: -1 })
+    ]);
 
     res.json({
       success: true,
       data: {
         ...chamaGroup.toObject(),
-        userEligibility: eligibility
+        userEligibility: eligibility,
+        currentWeekStats: stats.currentWeekStats,
+        currentUserContribution,
+        contributionHistory,
+        pendingPayment
       }
     });
   } catch (error) {
