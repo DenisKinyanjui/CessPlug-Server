@@ -55,9 +55,15 @@ const renderMetadataPage = ({
   url,
   type = 'website',
   price,
+  socialTitle = title,
+  socialDescription = description,
 }) => {
   const safeTitle = escapeHtml(title);
+  const safeSocialTitle = escapeHtml(socialTitle);
   const safeDescription = escapeHtml(truncateDescription(description));
+  const safeSocialDescription = escapeHtml(
+    socialDescription === '' ? '' : truncateDescription(socialDescription)
+  );
   const safeImage = escapeHtml(image);
   const safeUrl = escapeHtml(url);
   const priceMetadata =
@@ -75,15 +81,15 @@ const renderMetadataPage = ({
     <meta name="description" content="${safeDescription}" />
     <link rel="canonical" href="${safeUrl}" />
     <meta property="og:type" content="${escapeHtml(type)}" />
-    <meta property="og:title" content="${safeTitle}" />
-    <meta property="og:description" content="${safeDescription}" />
+    <meta property="og:title" content="${safeSocialTitle}" />
+    <meta property="og:description" content="${safeSocialDescription}" />
     <meta property="og:image" content="${safeImage}" />
     <meta property="og:url" content="${safeUrl}" />
     <meta property="og:site_name" content="CessPlug" />
     ${priceMetadata}
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="${safeTitle}" />
-    <meta name="twitter:description" content="${safeDescription}" />
+    <meta name="twitter:title" content="${safeSocialTitle}" />
+    <meta name="twitter:description" content="${safeSocialDescription}" />
     <meta name="twitter:image" content="${safeImage}" />
   </head>
   <body><div id="root"></div></body>

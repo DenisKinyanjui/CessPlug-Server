@@ -89,7 +89,9 @@ router.get('/product/:slug', async (req, res, next) => {
 
     return sendMetadata(res, 200, {
       title: `${product.name} - CessPlug`,
+      socialTitle: product.name,
       description: product.description,
+      socialDescription: '',
       image: getAbsoluteImageUrl(
         product.images && product.images[0],
         siteUrl,
