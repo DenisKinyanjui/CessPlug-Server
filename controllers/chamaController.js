@@ -1,7 +1,6 @@
 const mongoose = require('mongoose');
 const ChamaGroup = require('../models/ChamaGroup');
 const ChamaContribution = require('../models/ChamaContribution');
-const ChamaPayment = require('../models/ChamaPayment');
 const User = require('../models/User');
 const chamaService = require('../services/chamaService');
 
@@ -882,34 +881,12 @@ exports.getChamaGroupDetails = async (req, res) => {
 
     // Get user's eligibility
     const eligibility = await chamaService.checkChamaEligibility(req.user._id, req.params.id);
-    const stats = await chamaService.getChamaGroupStats(req.params.id);
-    const [currentUserContribution, contributionHistory, pendingPayment] = await Promise.all([
-      ChamaContribution.findOne({
-        userId: req.user._id,
-        chamaGroupId: req.params.id,
-        weekNumber: chamaGroup.currentWeek
-      }),
-      ChamaContribution.find({
-        userId: req.user._id,
-        chamaGroupId: req.params.id
-      }).sort({ createdAt: -1 }).limit(10),
-      ChamaPayment.findOne({
-        userId: req.user._id,
-        chamaGroupId: req.params.id,
-        weekNumber: chamaGroup.currentWeek,
-        status: 'pending'
-      }).select('checkoutRequestId status cancelRequestedAt').sort({ createdAt: -1 })
-    ]);
 
     res.json({
       success: true,
       data: {
         ...chamaGroup.toObject(),
-        userEligibility: eligibility,
-        currentWeekStats: stats.currentWeekStats,
-        currentUserContribution,
-        contributionHistory,
-        pendingPayment
+        userEligibility: eligibility
       }
     });
   } catch (error) {

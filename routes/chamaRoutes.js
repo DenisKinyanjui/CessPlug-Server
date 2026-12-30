@@ -26,7 +26,6 @@ const {
   checkEligibility,
   getRedemptionHistory
 } = require('../controllers/chamaController');
-const { initiateChamaContribution } = require('../controllers/mpesaController');
 
 // ============ ADMIN ROUTES ============
 router.post('/admin/chamas', protect, admin, createChamaGroup);
@@ -48,6 +47,5 @@ router.get('/my', protect, getUserChamaGroups);
 router.get('/:id', protect, getChamaGroupDetails);
 router.get('/:id/eligibility', protect, checkEligibility);
 router.get('/:id/redemptions', protect, getRedemptionHistory);
-router.post('/:id/contributions/stkpush', protect, initiateChamaContribution);
 
 module.exports = router;

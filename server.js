@@ -24,6 +24,7 @@ const pickupStationRoutes = require('./routes/pickupStationRoutes');
 const commissionRoutes = require('./routes/commissionRoutes');
 const payoutSettingsRoutes = require('./routes/payoutSettingsRoutes');
 const chamaRoutes = require('./routes/chamaRoutes');
+const shareRoutes = require('./routes/shareRoutes');
 
 const { validateConfig } = require('./services/mpesa');
 
@@ -97,6 +98,9 @@ const initializeApp = async () => {
 
     // NEW: Chama routes (handles /api/chamas/*)
     app.use('/api/chamas', chamaRoutes);
+
+    // Netlify rewrites public page URLs here for crawler metadata.
+    app.use('/share', shareRoutes);
 
     // Health check with updated route information
     app.get('/api/health', (req, res) => {
